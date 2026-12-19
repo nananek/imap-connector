@@ -73,28 +73,30 @@ func (a *Admin) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	if wait := a.limiter.Blocked(now); wait > 0 {
-		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())+1))
-		renderError(http.StatusTooManyRequests, "試行回数が多すぎます。しばらく待ってから再度お試しください。")
-		return
-	}
-
 	adminUser, err := a.store.GetAdmin()
 	if err != nil || adminUser == nil {
 		a.logger.Error("load admin user failed", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+
+	wait, ok := a.limiter.Begin(now)
+	if !ok {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())+1))
+		renderError(http.StatusTooManyRequests, "試行回数が多すぎます。しばらく待ってから再度お試しください。")
+		return
+	}
+
 	username := r.PostFormValue("username")
 	password := r.PostFormValue("password")
 	passwordOK, verifyErr := auth.VerifyPassword(password, adminUser.PasswordHash)
 	usernameOK := auth.ConstantTimeEqual([]byte(username), []byte(adminUser.Username))
 	if verifyErr != nil || !passwordOK || !usernameOK {
-		a.limiter.Fail(now)
+		a.limiter.End(now, false)
 		renderError(http.StatusUnauthorized, "ユーザー名またはパスワードが違います。")
 		return
 	}
-	a.limiter.Reset(now)
+	a.limiter.End(now, true)
 	if err := a.startSession(w, r); err != nil {
 		a.logger.Error("create session failed", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -228,7 +230,7 @@ func (a *Admin) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "パスキーが登録されていません。"})
 		return
 	}
-	assertion, session, err := a.wa.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationPreferred))
+	assertion, session, err := a.wa.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		a.logger.Warn("begin passkey login failed", "error", err)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "パスキー認証を開始できませんでした。"})
@@ -490,9 +492,13 @@ func clearCeremonyCookie(a *Admin, w http.ResponseWriter) {
 	a.clearCookie(w, ceremonyCookie)
 }
 
+const maxLoginAttempts = 5
+
 type loginLimiter struct {
 	mu       sync.Mutex
 	failures int
+	used     int
+	inFlight int
 	blocked  time.Time
 }
 
@@ -500,21 +506,44 @@ func newLoginLimiter() *loginLimiter {
 	return &loginLimiter{}
 }
 
-func (l *loginLimiter) Blocked(now time.Time) time.Duration {
+func (l *loginLimiter) Begin(now time.Time) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.blocked.After(now) {
-		return l.blocked.Sub(now)
+	if !l.blocked.IsZero() && !l.blocked.After(now) {
+		l.blocked = time.Time{}
+		l.used = maxLoginAttempts - 1
 	}
-	return 0
+	if l.blocked.After(now) {
+		return l.blocked.Sub(now), false
+	}
+	if l.used+l.inFlight >= maxLoginAttempts {
+		return time.Second, false
+	}
+	l.inFlight++
+	return 0, true
 }
 
-func (l *loginLimiter) Fail(now time.Time) {
+func (l *loginLimiter) End(now time.Time, success bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.inFlight > 0 {
+		l.inFlight--
+	}
+	if success {
+		if !l.blocked.After(now) {
+			l.failures = 0
+			l.used = 0
+			l.blocked = time.Time{}
+		}
+		return
+	}
 	l.failures++
-	if l.failures >= 5 {
-		shift := l.failures - 5
+	l.used++
+	if l.used >= maxLoginAttempts {
+		shift := l.failures - maxLoginAttempts
+		if shift < 0 {
+			shift = 0
+		}
 		if shift > 4 {
 			shift = 4
 		}
@@ -523,14 +552,5 @@ func (l *loginLimiter) Fail(now time.Time) {
 			d = 5 * time.Minute
 		}
 		l.blocked = now.Add(d)
-	}
-}
-
-func (l *loginLimiter) Reset(now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.blocked.After(now) {
-		l.failures = 0
-		l.blocked = time.Time{}
 	}
 }

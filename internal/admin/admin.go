@@ -103,7 +103,7 @@ func New(cfg config.Config, st *store.Store, creds *credentials.Service, mailSer
 			AttestationPreference: protocol.PreferNoAttestation,
 			AuthenticatorSelection: protocol.AuthenticatorSelection{
 				ResidentKey:      protocol.ResidentKeyRequirementPreferred,
-				UserVerification: protocol.VerificationPreferred,
+				UserVerification: protocol.VerificationRequired,
 			},
 		})
 		if err != nil {
