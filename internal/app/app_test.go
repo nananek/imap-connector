@@ -68,6 +68,9 @@ func TestAppRoutingAndHeaders(t *testing.T) {
 	if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("security headers missing")
 	}
+	if got := res.Header.Get("Referrer-Policy"); got != "same-origin" {
+		t.Errorf("Referrer-Policy = %q", got)
+	}
 
 	res = get("/")
 	res.Body.Close()

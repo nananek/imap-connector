@@ -211,6 +211,22 @@ func TestPasswordLoginAndPages(t *testing.T) {
 		t.Fatalf("cross-origin login status = %d", status)
 	}
 
+	// Firefox の no-referrer フォーム POST が送る Origin: null も拒否する。
+	status, _, _ = env.postForm(t, "/admin/login", url.Values{
+		"username": {"admin"}, "password": {testAdminPassword},
+	}, map[string]string{"Origin": "null"})
+	if status != http.StatusForbidden {
+		t.Fatalf("null origin login status = %d", status)
+	}
+
+	// 既定ポート・大文字小文字・末尾ドットの差は同じオリジンとして扱う。
+	status, _, _ = env.postForm(t, "/admin/login", url.Values{
+		"username": {"admin"}, "password": {"wrong-password-123"},
+	}, map[string]string{"Origin": "HTTPS://MAIL.EXAMPLE.TS.NET.:443"})
+	if status != http.StatusUnauthorized {
+		t.Fatalf("normalized origin login status = %d", status)
+	}
+
 	status, body, _ = env.postForm(t, "/admin/login", url.Values{
 		"username": {"admin"}, "password": {"wrong-password-123"},
 	}, nil)

@@ -94,8 +94,12 @@ func New(cfg config.Config, st *store.Store, creds *credentials.Service, mailSer
 		if err != nil || u.Hostname() == "" {
 			return nil, errors.New("APP_PUBLIC_URL is invalid")
 		}
-		a.origin = u.Scheme + "://" + u.Host
-		a.rpID = u.Hostname()
+		origin := canonicalOrigin(cfg.PublicURL)
+		if origin == "" {
+			return nil, errors.New("APP_PUBLIC_URL is invalid")
+		}
+		a.origin = origin
+		a.rpID = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 		wa, err := webauthn.New(&webauthn.Config{
 			RPID:                  a.rpID,
 			RPDisplayName:         "imap-connector",
@@ -274,11 +278,61 @@ func (a *Admin) sameOrigin(r *http.Request) bool {
 	if origin == "" {
 		return true
 	}
+	got := canonicalOrigin(origin)
 	if a.origin != "" {
-		return origin == a.origin
+		if got == a.origin {
+			return true
+		}
+		a.logger.Warn("rejected cross-origin request",
+			"origin", clipForLog(origin),
+			"expected_origin", a.origin,
+			"host", clipForLog(r.Host),
+			"referer", clipForLog(r.Header.Get("Referer")),
+			"path", r.URL.Path,
+		)
+		return false
+	}
+	if got == "" {
+		return false
 	}
 	u, err := url.Parse(origin)
-	return err == nil && u.Host == r.Host
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+}
+
+// canonicalOrigin は Origin 比較用に scheme と host を正規化する。
+// 大文字小文字、末尾ドット、http/https の既定ポートを吸収する。
+func canonicalOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return scheme + "://" + host
+}
+
+func clipForLog(s string) string {
+	const maxLen = 200
+	if len(s) > maxLen {
+		return s[:maxLen] + "..."
+	}
+	return s
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, page string, data any) {

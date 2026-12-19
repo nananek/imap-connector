@@ -71,7 +71,10 @@ func securityHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
+		// Firefox は no-referrer だと同一オリジンのフォーム POST でも
+		// Origin: null を送るため、CSRF 判定が壊れる。same-origin なら
+		// 同一オリジンには Origin を渡し、クロスオリジンには Referer を出さない。
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy",
 			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/admin") || r.URL.Path == "/mcp" {
