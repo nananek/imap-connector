@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+data
+bin
+.tmp
+compose.yaml
+README.md
+docs
+LICENSE
+Makefile
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,27 @@
+{{define "content"}}
+<section class="auth-card">
+  <h1>管理画面にログイン</h1>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  {{if .PasskeyEnabled}}
+    {{if .HasPasskeys}}
+    <div class="passkey-box">
+      <button type="button" id="passkey-login-btn" class="button primary">パスキーでログイン</button>
+      <p id="passkey-login-status" class="status" role="status"></p>
+    </div>
+    <p class="divider">または</p>
+    {{else}}
+    <p class="muted">パスキーはまだ登録されていません。パスワードでログインしてから登録できます。</p>
+    {{end}}
+  {{end}}
+  <form method="post" action="/admin/login" class="form-stack">
+    <label>ユーザー名
+      <input type="text" name="username" autocomplete="username" required>
+    </label>
+    <label>パスワード
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit" class="button">パスワードでログイン</button>
+  </form>
+</section>
+{{end}}

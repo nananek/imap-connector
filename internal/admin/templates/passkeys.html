@@ -1,0 +1,49 @@
+{{define "content"}}
+<h1>パスキー</h1>
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{if not .WebAuthnOK}}
+<p class="notice">パスキーは無効です。.env の APP_PUBLIC_URL に管理画面へアクセスする HTTPS の URL（例: <code>https://host.tailnet.ts.net</code>）を設定して再起動してください。パスワードログインは引き続き使えます。</p>
+{{end}}
+<section class="panel">
+  <h2>登録済みのパスキー</h2>
+  {{if .Passkeys}}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>名前</th><th>登録日時</th><th>最終使用</th><th></th></tr></thead>
+    <tbody>
+    {{range .Passkeys}}
+    <tr>
+      <td>{{.Name}}</td>
+      <td>{{fmtTime .CreatedAt}}</td>
+      <td>{{fmtTimePtr .LastUsedAt}}</td>
+      <td>
+        <form method="post" action="/admin/passkeys/delete" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <button type="submit" class="button-link danger">削除</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p>まだパスキーは登録されていません。</p>
+  {{end}}
+</section>
+{{if .WebAuthnOK}}
+<section class="panel">
+  <h2>パスキーを追加</h2>
+  <p>パスキーを登録すると、ログイン画面からパスキーで入れます。パスワードは緊急用として残ります。</p>
+  <div class="form-inline">
+    <label>パスキー名
+      <input type="text" id="passkey-name" maxlength="64" placeholder="例: MacBook Touch ID">
+    </label>
+    <button type="button" id="passkey-register-btn" class="button primary">パスキーを登録</button>
+  </div>
+  <p id="passkey-register-status" class="status" role="status"></p>
+</section>
+{{end}}
+{{end}}

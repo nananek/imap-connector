@@ -1,0 +1,18 @@
+{{define "content"}}
+<h1>Bearer を発行しました</h1>
+{{if .PreviousInvalidated}}<p class="notice">以前の Bearer は無効になりました。</p>{{end}}
+<section class="panel narrow">
+  <p>この Bearer はこの画面に一度だけ表示されます。安全な場所に保存し、Muse の Authorization ヘッダーに設定してください。</p>
+  <div class="token-box">
+    <code id="issued-token">{{.Token}}</code>
+    <button type="button" class="button" data-copy-target="issued-token">コピー</button>
+  </div>
+  <p id="copy-status" class="status" role="status"></p>
+  <dl class="kv">
+    {{if .PublicURL}}<dt>MCP URL</dt><dd><code>{{.PublicURL}}/mcp</code></dd>{{else}}<dt>MCP URL</dt><dd><code>https://&lt;host&gt;/mcp</code></dd>{{end}}
+    <dt>トークン名</dt><dd>{{.Name}}</dd>
+    <dt>IMAP</dt><dd>{{.Username}}@{{.Host}}:{{.Port}}</dd>
+  </dl>
+  <p><a href="/admin/">概要へ戻る</a></p>
+</section>
+{{end}}

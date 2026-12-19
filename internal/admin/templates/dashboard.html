@@ -1,0 +1,38 @@
+{{define "content"}}
+<h1>概要</h1>
+<section class="panel-grid">
+  <article class="panel">
+    <h2>Muse 接続</h2>
+    {{if .IMAPConfigured}}
+      <dl class="kv">
+        {{if .PublicURL}}<dt>MCP URL</dt><dd><code>{{.PublicURL}}/mcp</code></dd>{{else}}<dt>MCP URL</dt><dd><code>https://&lt;host&gt;/mcp</code></dd>{{end}}
+        <dt>トークン名</dt><dd>{{.Info.Name}}</dd>
+        <dt>IMAP</dt><dd>{{.Info.Username}}@{{.Info.Host}}:{{.Info.Port}}</dd>
+        <dt>発行日時</dt><dd>{{fmtTime .Info.CreatedAt}}</dd>
+        <dt>最終使用</dt><dd>{{fmtTimePtr .Info.LastUsedAt}}</dd>
+      </dl>
+      <p class="muted">Bearer の平文は保存していません。再発行は「IMAP と Bearer」から行います。</p>
+      <p><a href="/admin/imap">IMAP と Bearer を開く</a></p>
+    {{else}}
+      <p>IMAP と Bearer が未設定です。</p>
+      <p><a class="button" href="/admin/imap">設定する</a></p>
+    {{end}}
+  </article>
+  <article class="panel">
+    <h2>ログイン</h2>
+    <dl class="kv">
+      <dt>登録済みパスキー</dt><dd>{{.PasskeyCount}} 件</dd>
+      <dt>管理ユーザー</dt><dd>{{.Username}}</dd>
+    </dl>
+    <p><a href="/admin/passkeys">パスキーを管理</a></p>
+  </article>
+  <article class="panel">
+    <h2>メール取得</h2>
+    <dl class="kv">
+      <dt>既定メールボックス</dt><dd>{{.General.DefaultMailbox}}</dd>
+      <dt>本文の最大文字数</dt><dd>{{.General.MaxBodyChars}}</dd>
+    </dl>
+    <p><a href="/admin/mail">取得とリダクションを編集</a></p>
+  </article>
+</section>
+{{end}}

@@ -1,0 +1,80 @@
+{{define "content"}}
+<h1>取得とリダクション</h1>
+{{if .Saved}}<p class="notice" role="status">保存しました。</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="/admin/mail" class="form-stack" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <section class="panel">
+    <h2>メール取得</h2>
+    <div class="field-row">
+      <label>既定メールボックス
+        <input type="text" name="default_mailbox" value="{{.DefaultMailbox}}" required>
+      </label>
+      <label>本文の最大文字数
+        <input type="number" name="max_body_chars" value="{{.MaxBodyChars}}" min="100" max="1000000" required>
+      </label>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>リダクション</h2>
+    <p>メール本文や件名などに含まれる情報を、MCP の応答から伏せます。置換後の文字列にルールを再適用しません。</p>
+    <fieldset class="checks">
+      <legend>組み込みルール</legend>
+      <label class="check"><input type="checkbox" name="redact_emails" value="1" {{if .RedactEmails}}checked{{end}}> メールアドレス</label>
+      <label class="check"><input type="checkbox" name="redact_phones" value="1" {{if .RedactPhones}}checked{{end}}> 電話番号</label>
+      <label class="check"><input type="checkbox" name="redact_secrets" value="1" {{if .RedactSecrets}}checked{{end}}> 秘密情報パターン（Bearer、password=...、API キーなど）</label>
+      <label class="check"><input type="checkbox" name="redact_header_addresses" value="1" {{if .RedactHeaderAddresses}}checked{{end}}> From / To / Cc のメールアドレス自体も伏せる</label>
+    </fieldset>
+    <label>名前辞書（1 行に 1 件）
+      <textarea name="names" rows="5">{{.NamesText}}</textarea>
+    </label>
+    <fieldset class="rules">
+      <legend>カスタム正規表現（RE2）</legend>
+      <div id="rules-container">
+        {{range .Rules}}
+        <div class="rule-row">
+          <input type="text" name="rule_label" placeholder="ラベル" value="{{.Label}}" maxlength="32" aria-label="ラベル">
+          <input type="text" name="rule_pattern" placeholder="正規表現" value="{{.Pattern}}" aria-label="正規表現">
+          <select name="rule_enabled" aria-label="有効">
+            <option value="1"{{if .Enabled}} selected{{end}}>有効</option>
+            <option value="0"{{if not .Enabled}} selected{{end}}>無効</option>
+          </select>
+          <button type="button" class="button-link remove-rule" aria-label="行を削除">削除</button>
+        </div>
+        {{end}}
+      </div>
+      <button type="button" class="button" id="add-rule-btn">行を追加</button>
+    </fieldset>
+    <template id="rule-row-template">
+      <div class="rule-row">
+        <input type="text" name="rule_label" placeholder="ラベル" maxlength="32" aria-label="ラベル">
+        <input type="text" name="rule_pattern" placeholder="正規表現" aria-label="正規表現">
+        <select name="rule_enabled" aria-label="有効">
+          <option value="1" selected>有効</option>
+          <option value="0">無効</option>
+        </select>
+        <button type="button" class="button-link remove-rule" aria-label="行を削除">削除</button>
+      </div>
+    </template>
+    <label>許可リスト（1 行に 1 つの RE2。マッチした範囲は伏せない）
+      <textarea name="allowlist" rows="4">{{.AllowlistText}}</textarea>
+    </label>
+  </section>
+  <section class="panel">
+    <h2>プレビュー</h2>
+    <label>サンプルテキスト
+      <textarea name="preview_input" rows="4">{{.PreviewInput}}</textarea>
+    </label>
+    {{if .PreviewDone}}
+    <div class="preview-result">
+      <h3>結果</h3>
+      <pre id="preview-output">{{.PreviewOutput}}</pre>
+    </div>
+    {{end}}
+  </section>
+  <div class="form-actions">
+    <button type="submit" name="action" value="preview" class="button">プレビュー</button>
+    <button type="submit" name="action" value="save" class="button primary">保存する</button>
+  </div>
+</form>
+{{end}}

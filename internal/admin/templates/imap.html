@@ -1,0 +1,30 @@
+{{define "content"}}
+<h1>IMAP と Bearer</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<section class="panel narrow">
+  <h2>{{if .HasExisting}}接続設定の再入力と Bearer の再発行{{else}}IMAP 接続設定と Bearer の発行{{end}}</h2>
+  {{if .HasExisting}}
+  <p class="notice">保存すると現在の Bearer（{{.ExistingInfo.Name}} / {{.ExistingInfo.Username}}@{{.ExistingInfo.Host}}:{{.ExistingInfo.Port}}）は無効になり、新しい Bearer が発行されます。Muse 側の設定も更新してください。</p>
+  {{end}}
+  <p>Bearer は保存すると一度だけ表示されます。サーバにはハッシュだけを保存し、IMAP 設定はその Bearer から導出した鍵で暗号化します。</p>
+  <form method="post" action="/admin/imap" class="form-stack" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <label>トークン名
+      <input type="text" name="name" value="{{.Name}}" maxlength="64">
+    </label>
+    <label>IMAP ホスト
+      <input type="text" name="host" value="{{.Host}}" required>
+    </label>
+    <label>ポート
+      <input type="number" name="port" value="{{.Port}}" min="1" max="65535" required>
+    </label>
+    <label>ユーザー名
+      <input type="text" name="username" value="{{.Username}}" autocomplete="off" required>
+    </label>
+    <label>パスワード（アプリ用パスワード）
+      <input type="password" name="password" autocomplete="new-password" required>
+    </label>
+    <button type="submit" class="button primary">{{if .HasExisting}}接続テストして再発行{{else}}接続テストして発行{{end}}</button>
+  </form>
+</section>
+{{end}}

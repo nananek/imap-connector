@@ -1,0 +1,24 @@
+services:
+  imap-connector:
+    build: .
+    image: imap-connector:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_LISTEN_ADDR: 0.0.0.0:8080
+      APP_DB_PATH: /data/imap-connector.db
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - imap-connector-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  imap-connector-data:
