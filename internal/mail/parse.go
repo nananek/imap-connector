@@ -3,11 +3,14 @@ package mail
 import (
 	"bytes"
 	"io"
+	"mime"
+	stdmail "net/mail"
 	"strings"
 	"time"
 
+	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset"
-	"github.com/emersion/go-message/mail"
+	gomail "github.com/emersion/go-message/mail"
 
 	"golang.org/x/net/html"
 )
@@ -34,90 +37,142 @@ func parseMessage(raw []byte, opts parseOptions) (*parsedMessage, error) {
 	if opts.maxInlineBytes <= 0 {
 		opts.maxInlineBytes = defaultMaxInlineBytes
 	}
-	mr, err := mail.CreateReader(bytes.NewReader(raw))
-	if err != nil {
+	root, err := message.Read(bytes.NewReader(raw))
+	if err != nil && !message.IsUnknownCharset(err) {
 		return nil, err
 	}
-	defer mr.Close()
 
 	out := &parsedMessage{}
-	if subject, err := mr.Header.Subject(); err == nil {
+	if subject, err := root.Header.Text("Subject"); err == nil {
 		out.Subject = subject
-	} else {
-		out.Subject = decodeHeaderFallback(&mr.Header, "Subject")
 	}
-	out.From = parseAddressList(&mr.Header, "From")
-	out.To = parseAddressList(&mr.Header, "To")
-	out.Cc = parseAddressList(&mr.Header, "Cc")
-	if date, err := mr.Header.Date(); err == nil && !date.IsZero() {
-		out.Date = &date
+	out.From = parseAddressList(&root.Header, "From")
+	out.To = parseAddressList(&root.Header, "To")
+	out.Cc = parseAddressList(&root.Header, "Cc")
+	if rawDate := root.Header.Get("Date"); rawDate != "" {
+		if date, err := stdmail.ParseDate(rawDate); err == nil && !date.IsZero() {
+			out.Date = &date
+		}
 	}
-	out.MessageID = decodeHeaderFallback(&mr.Header, "Message-ID")
+	out.MessageID = strings.TrimSpace(root.Header.Get("Message-ID"))
 
-	var textPlain, textHTML string
-	for {
-		part, err := mr.NextPart()
-		if err != nil {
-			// 部分取得で途中が切れている場合も、読めた範囲を返す。
-			break
-		}
-		contentType := "text/plain"
-		if h, ok := part.Header.(interface {
-			ContentType() (string, map[string]string, error)
-		}); ok {
-			if ct, _, ctErr := h.ContentType(); ctErr == nil && ct != "" {
-				contentType = ct
-			}
-		}
-
-		switch h := part.Header.(type) {
-		case *mail.InlineHeader:
-			body := readLimited(part.Body, opts.maxInlineBytes)
-			switch contentType {
-			case "text/plain":
-				if textPlain == "" {
-					textPlain = body
-				}
-			case "text/html":
-				if textHTML == "" {
-					textHTML = body
-				}
-			}
-			_ = h
-		case *mail.AttachmentHeader:
-			if !opts.collectAttachments {
-				continue
-			}
-			filename, _ := h.Filename()
-			if filename == "" {
-				continue
-			}
-			n, _ := io.Copy(io.Discard, part.Body)
-			out.Attachments = append(out.Attachments, Attachment{
-				Filename:    filename,
-				ContentType: contentType,
-				Size:        n,
-			})
-		}
-	}
+	p := messageParser{opts: opts, out: out}
+	p.walk(root, err != nil)
 
 	switch {
-	case strings.TrimSpace(textPlain) != "":
-		out.TextBody = textPlain
-	case strings.TrimSpace(textHTML) != "":
-		out.TextBody = htmlToText(textHTML)
+	case strings.TrimSpace(p.textPlain) != "":
+		out.TextBody = p.textPlain
+	case strings.TrimSpace(p.textHTML) != "":
+		out.TextBody = htmlToText(p.textHTML)
 	default:
-		out.TextBody = textPlain
+		out.TextBody = p.textPlain
 	}
 	return out, nil
 }
 
-func decodeHeaderFallback(h *mail.Header, key string) string {
-	return strings.TrimSpace(h.Get(key))
+type messageParser struct {
+	opts      parseOptions
+	out       *parsedMessage
+	textPlain string
+	textHTML  string
 }
 
-func parseAddressList(h *mail.Header, key string) []Address {
-	list, err := h.AddressList(key)
+func (p *messageParser) walk(entity *message.Entity, decodeErr bool) {
+	if entity == nil {
+		return
+	}
+	mediaType, typeParams, _ := parseMediaHeader(&entity.Header, "Content-Type")
+	disposition, dispParams, _ := parseMediaHeader(&entity.Header, "Content-Disposition")
+
+	filename := ""
+	hasFilename := false
+	if value, ok := dispParams["filename"]; ok {
+		filename, hasFilename = value, true
+	} else if value, ok := typeParams["name"]; ok {
+		filename, hasFilename = value, true
+	}
+
+	if disposition == "attachment" || hasFilename {
+		if p.opts.collectAttachments {
+			n, _ := io.Copy(io.Discard, entity.Body)
+			if filename != "" {
+				contentType := mediaType
+				if contentType == "" {
+					contentType = "application/octet-stream"
+				}
+				p.out.Attachments = append(p.out.Attachments, Attachment{
+					Filename:    filename,
+					ContentType: contentType,
+					Size:        n,
+				})
+			}
+		}
+		return
+	}
+
+	if strings.HasPrefix(mediaType, "multipart/") {
+		mr := entity.MultipartReader()
+		if mr == nil {
+			return
+		}
+		defer mr.Close()
+		for {
+			part, err := mr.NextPart()
+			if err != nil {
+				if part != nil {
+					p.walk(part, true)
+				}
+				if message.IsUnknownCharset(err) || message.IsUnknownEncoding(err) {
+					continue
+				}
+				break
+			}
+			p.walk(part, false)
+		}
+		return
+	}
+	if decodeErr {
+		return
+	}
+	switch mediaType {
+	case "text/plain":
+		if p.textPlain == "" {
+			p.textPlain = readLimited(entity.Body, p.opts.maxInlineBytes)
+		}
+	case "text/html":
+		if p.textHTML == "" {
+			p.textHTML = readLimited(entity.Body, p.opts.maxInlineBytes)
+		}
+	}
+}
+
+func parseMediaHeader(h *message.Header, key string) (string, map[string]string, error) {
+	raw := h.Get(key)
+	if strings.TrimSpace(raw) == "" {
+		if strings.EqualFold(key, "Content-Type") {
+			return "text/plain", nil, nil
+		}
+		return "", nil, nil
+	}
+	value, params, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return "", nil, err
+	}
+	decoded := make(map[string]string, len(params))
+	decoder := mime.WordDecoder{CharsetReader: message.CharsetReader}
+	for k, v := range params {
+		key := strings.ToLower(k)
+		if word, err := decoder.DecodeHeader(v); err == nil {
+			decoded[key] = word
+		} else {
+			decoded[key] = ""
+		}
+	}
+	return strings.ToLower(value), decoded, nil
+}
+
+func parseAddressList(h *message.Header, key string) []Address {
+	list, err := gomail.ParseAddressList(h.Get(key))
 	if err != nil {
 		return nil
 	}
